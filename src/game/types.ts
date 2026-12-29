@@ -5,12 +5,18 @@ export type ScreenId =
   | 'settings'
   | 'howto'
   | 'credits'
+  | 'archive'
+  | 'choice'
   | 'results'
   | 'cinematic';
 
 export type SectorId = 1 | 2 | 3;
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type TemporalState = 'still' | 'afterlight';
+
+export type EndingId = 'awakening' | 'silence' | 'afterlight';
+
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface SettingsData {
   masterVolume: number; // 0..1
@@ -28,6 +34,10 @@ export interface SaveData {
   currentSector: SectorId;
   checkpointId: string | null;
   collectedFragments: string[]; // e.g. ['s1_f1', 's1_f2', ...]
+  discoveredEchoes: string[]; // e.g. ['s1_e1', ...]
+  decisions: Record<string, string>;
+  unlockedEndings: EndingId[];
+  lastEnding: EndingId | null;
   completedSectors: SectorId[];
   bestTotalTimeMs: number | null;
   sectorBestTimesMs: Partial<Record<SectorId, number>>;
@@ -150,6 +160,9 @@ export interface HudSnapshot {
   chronoEnergy: number; // 0..100
   chronoActive: boolean;
   chronoCooldown: boolean;
+  temporalState: TemporalState;
+  echoesDiscovered: number;
+  echoesTotal: number;
   elapsedMs: number;
   interactPrompt: string | null;
   loreTitle: string | null;
@@ -166,6 +179,12 @@ export interface ResultsSnapshot {
   isNewBest: boolean;
   totalFragments: number;
   maxFragments: number;
+  echoesDiscovered: number;
+  echoesTotal: number;
+  endingId: EndingId;
+  endingTitle: string;
+  endingSummary: string;
+  unlockedEndings: EndingId[];
   completedSectors: SectorId[];
   sectorTimesMs: Partial<Record<SectorId, number>>;
 }

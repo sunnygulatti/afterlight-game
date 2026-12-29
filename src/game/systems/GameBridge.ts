@@ -1,4 +1,5 @@
 import type {
+  EndingId,
   GraphicsQuality,
   HudSnapshot,
   ResultsSnapshot,
@@ -37,6 +38,7 @@ class GameBridgeImpl {
   public returnToMenu: () => void = () => {};
   public triggerChrono: () => void = () => {};
   public triggerInteract: () => void = () => {};
+  public chooseEnding: (endingId: EndingId) => void = () => {};
   public onGraphicsQualityChange: (quality: GraphicsQuality) => void = () => {};
   public onTouchCameraDelta: (dx: number, dy: number) => void = () => {};
 

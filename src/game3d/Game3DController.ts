@@ -12,11 +12,14 @@ import {
   FRAGMENTS_PER_SECTOR,
   TOTAL_FRAGMENTS,
 } from '../game/constants';
+import { getFragmentRecord, TOTAL_ECHOES } from '../game/data/narrative';
 import { AudioManager } from '../game/systems/AudioManager';
+import { getEndingDefinition } from '../game/systems/EndingSystem';
 import { GameBridge } from '../game/systems/GameBridge';
 import { SaveManager } from '../game/systems/SaveManager';
 import { TimeShiftSystem } from '../game/systems/TimeShiftSystem';
-import type { GraphicsQuality, SectorId } from '../game/types';
+import type { EndingId, GraphicsQuality, SectorId } from '../game/types';
+import { EnvironmentSystem } from './EnvironmentSystem';
 import { PBRMaterialLibrary } from './PBRMaterialLibrary';
 import { QUALITY_PRESETS } from './QualityConfig';
 import { Rain3DSystem } from './Rain3DSystem';
@@ -32,16 +35,18 @@ const PLAYER_RADIUS = 0.42;
 const PLAYER_HEIGHT = 1.85;
 
 /**
- * Primary real-time 3D game engine controller powered by Babylon.js (WebGL2).
- * Integrates PBR metallic-roughness materials, dynamic planar MirrorTexture
- * reflections, HDR bloom + ACES filmic tone mapping + color grading, custom
- * GLSL depth-aware ray-marched volumetric fog, real 3D world-space rain with
- * ripples, articulated 3D Vesper rig, and third-person orbit camera.
+ * Primary real-time 3D game engine controller powered by Babylon.js 9.x (WebGL2).
+ * Integrates genuine RawCubeTexture IBL + atmospheric GLSL sky dome, packed ORM
+ * PBR materials, thin-instanced architecture, dynamic planar MirrorTexture reflections,
+ * HDR bloom + ACES filmic tone mapping + color grading, custom GLSL depth-aware
+ * ray-marched volumetric fog, real 3D rain with ground-aware ripples, articulated
+ * 3D Vesper rig, and third-person orbit camera.
  */
 export class Game3DController {
   private canvas: HTMLCanvasElement;
   private engine: Engine;
   private scene: Scene;
+  private envSystem!: EnvironmentSystem;
   private mats!: PBRMaterialLibrary;
   private cameraCtrl!: ThirdPersonCamera;
   private vesper!: VesperCharacter3D;
@@ -66,11 +71,24 @@ export class Game3DController {
   private respawnPos = new Vector3(0, 0.2, -3);
   private stepTimer = 0;
 
+  // Reusable scratch objects (zero per-frame allocations)
+  private readonly tmpVecA = new Vector3();
+  private readonly tmpVecB = new Vector3();
+  private readonly colCyan = new Color3(0.28, 0.92, 1.0);
+  private readonly colRed = new Color3(1.0, 0.22, 0.34);
+  private readonly colAmber = new Color3(1.0, 0.68, 0.25);
+
   // Input state
   private keys = new Set<string>();
   private jumpQueued = false;
   private shiftQueued = false;
   private interactQueued = false;
+
+  // Stored listeners for deterministic cleanup
+  private onKeyDownHandler!: (e: KeyboardEvent) => void;
+  private onKeyUpHandler!: (e: KeyboardEvent) => void;
+  private onDblClickHandler!: () => void;
+  private onResizeHandler!: () => void;
 
   // Session state
   private mode: 'menu' | 'playing' | 'paused' | 'cinematic' = 'menu';
@@ -86,6 +104,8 @@ export class Game3DController {
   private clockText = '02:17';
   private cinematicTimer = 0;
   private cinematicStage = 0;
+  private activeEndingId: EndingId = 'awakening';
+  private cinematicRainMult = 1.8;
 
   constructor(container: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -108,13 +128,12 @@ export class Game3DController {
     this.engine.setHardwareScalingLevel(preset.hardwareScaling);
 
     this.scene = new Scene(this.engine);
-    this.scene.clearColor = new Color4(0.016, 0.032, 0.064, 1.0);
-    // Subtle baseline exponential distance veil complementing our real ray-marched volumetric fog
-    this.scene.fogMode = Scene.FOGMODE_EXP2;
-    this.scene.fogDensity = 0.008;
-    this.scene.fogColor = new Color3(0.04, 0.09, 0.16);
+    this.scene.clearColor = new Color4(0.014, 0.028, 0.064, 1.0);
+    // VolumetricFogPipeline is our single intentional fog model (no EXP2 muddying!)
+    this.scene.fogMode = Scene.FOGMODE_NONE;
 
     // Initialize modular 3D subsystems
+    this.envSystem = new EnvironmentSystem(this.scene);
     this.mats = new PBRMaterialLibrary(this.scene, preset.pbrTexSize);
     this.cameraCtrl = new ThirdPersonCamera(this.scene, this.canvas);
     this.vesper = new VesperCharacter3D(this.scene, this.mats);
@@ -124,13 +143,14 @@ export class Game3DController {
     this.fogPipeline = new VolumetricFogPipeline(
       this.scene,
       this.cameraCtrl.camera,
-      preset.fogSamples
+      preset.fogSamples,
+      preset.fogScale
     );
 
-    // HDR post-processing: Emissive Bloom + ACES Filmic Tone Mapping + Color Grading + Vignette + Film Grain
+    // HDR post-processing (single source of truth for bloom, ACES, grading, vignette & grain)
     this.setupHDRPostProcessing();
 
-    // Load Sector 01 immediately so the Main Menu renders a breathtaking live 3D city!
+    // Load Sector 01 immediately for live animated 3D Main Menu
     this.loadSector(1, false);
     this.mode = 'menu';
     this.cameraCtrl.setMode('menu');
@@ -139,7 +159,6 @@ export class Game3DController {
     this.bindEvents();
     this.wireBridge();
 
-    // Real-time render loop
     let lastMs = performance.now();
     this.engine.runRenderLoop(() => {
       const now = performance.now();
@@ -149,9 +168,8 @@ export class Game3DController {
       this.scene.render();
     });
 
-    window.addEventListener('resize', () => {
-      this.engine.resize();
-    });
+    this.onResizeHandler = () => this.engine.resize();
+    window.addEventListener('resize', this.onResizeHandler);
   }
 
   private setupHDRPostProcessing(): void {
@@ -164,15 +182,15 @@ export class Game3DController {
     );
 
     // Real HDR Emissive Bloom
-    this.renderPipeline.bloomEnabled = true;
-    this.renderPipeline.bloomThreshold = 0.72;
+    this.renderPipeline.bloomEnabled = preset.bloomEnabled;
+    this.renderPipeline.bloomThreshold = 0.78;
     this.renderPipeline.bloomWeight = preset.bloomWeight;
     this.renderPipeline.bloomKernel = preset.bloomKernel;
     this.renderPipeline.bloomScale = 0.55;
 
     // Cinematic anti-aliasing & sharpening
-    this.renderPipeline.fxaaEnabled = true;
-    this.renderPipeline.sharpenEnabled = this.quality !== 'low';
+    this.renderPipeline.fxaaEnabled = preset.fxaaEnabled;
+    this.renderPipeline.sharpenEnabled = preset.sharpenEnabled;
     this.renderPipeline.sharpen.edgeAmount = 0.14;
 
     // Subtle film grain
@@ -180,24 +198,24 @@ export class Game3DController {
     this.renderPipeline.grain.intensity = preset.grainIntensity;
     this.renderPipeline.grain.animated = true;
 
-    // ACES Filmic Tone Mapping + Color Grading + Vignette
+    // ACES Filmic Tone Mapping + Color Grading + Vignette (single source of truth!)
     const ip = this.renderPipeline.imageProcessing;
     ip.toneMappingEnabled = true;
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-    ip.exposure = 1.18;
-    ip.contrast = 1.14;
+    ip.exposure = 1.22;
+    ip.contrast = 1.12;
     ip.vignetteEnabled = true;
-    ip.vignetteWeight = 1.9;
-    ip.vignetteColor = new Color4(0.015, 0.035, 0.068, 1);
+    ip.vignetteWeight = 1.75;
+    ip.vignetteColor = new Color4(0.015, 0.032, 0.062, 1);
 
     // Custom ColorCurves: deep navy shadows, cool teal midtones, warm amber highlights
     const curves = new ColorCurves();
-    curves.globalSaturation = -6;
+    curves.globalSaturation = -4;
     curves.shadowsHue = 215;
-    curves.shadowsDensity = 28;
-    curves.shadowsSaturation = 22;
+    curves.shadowsDensity = 24;
+    curves.shadowsSaturation = 20;
     curves.midtonesHue = 198;
-    curves.midtonesDensity = 12;
+    curves.midtonesDensity = 10;
     curves.midtonesSaturation = 8;
     curves.highlightsHue = 38;
     curves.highlightsDensity = 14;
@@ -208,17 +226,39 @@ export class Game3DController {
 
   public applyGraphicsQuality(quality: GraphicsQuality): void {
     if (quality === this.quality) return;
+    const prevPreset = QUALITY_PRESETS[this.quality];
     this.quality = quality;
     const preset = QUALITY_PRESETS[quality];
     this.engine.setHardwareScalingLevel(preset.hardwareScaling);
-    this.fogPipeline.setSamples(preset.fogSamples);
+    this.renderPipeline.bloomEnabled = preset.bloomEnabled;
     this.renderPipeline.bloomWeight = preset.bloomWeight;
     this.renderPipeline.bloomKernel = preset.bloomKernel;
+    this.renderPipeline.fxaaEnabled = preset.fxaaEnabled;
+    this.renderPipeline.sharpenEnabled = preset.sharpenEnabled;
     this.renderPipeline.grainEnabled = preset.grainIntensity > 0;
     this.renderPipeline.grain.intensity = preset.grainIntensity;
-    this.renderPipeline.sharpenEnabled = quality !== 'low';
 
-    // Rebuild rain & sector with updated reflection/shadow resolution
+    // Rebuild volumetric fog when scale changes
+    if (prevPreset.fogScale !== preset.fogScale) {
+      this.fogPipeline.dispose();
+      this.fogPipeline = new VolumetricFogPipeline(
+        this.scene,
+        this.cameraCtrl.camera,
+        preset.fogSamples,
+        preset.fogScale
+      );
+    } else {
+      this.fogPipeline.setSamples(preset.fogSamples);
+    }
+
+    // Rebuild PBR material library when texture resolution changes
+    if (prevPreset.pbrTexSize !== preset.pbrTexSize) {
+      this.mats.dispose();
+      this.mats = new PBRMaterialLibrary(this.scene, preset.pbrTexSize);
+      this.vesper.dispose();
+      this.vesper = new VesperCharacter3D(this.scene, this.mats);
+    }
+
     this.rain.dispose();
     this.rain = new Rain3DSystem(this.scene, preset.rainCount, preset.splashCount);
     this.loadSector(this.sectorId, false);
@@ -244,11 +284,15 @@ export class Game3DController {
     const save = SaveManager.getSave();
     const preset = QUALITY_PRESETS[this.quality];
 
+    // Apply genuine HDR IBL environment cubemap + matching atmospheric sky dome!
+    this.envSystem.applySector(sectorId);
+
     this.sector = buildSector3D(
       this.scene,
       sectorId,
       this.mats,
       preset.reflectionSize,
+      preset.reflectionRefreshRate,
       preset.shadowMapSize,
       save.collectedFragments,
       this.vesper.meshesForShadow
@@ -264,12 +308,12 @@ export class Game3DController {
       ...this.sector.fogConfig,
       lights: this.sector.fogLights,
     });
-    this.scene.fogColor = this.sector.fogConfig.fogColor;
 
-    // Configure real 3D rain volume for this sector
+    // Configure real 3D rain volume with ground-aware puddle ripple surfaces!
     this.rain.configure(
       this.sector.sectorId === 2 ? -0.32 : 0.0,
-      this.sector.rainIntensity
+      this.sector.rainIntensity,
+      this.sector.rippleSurfaces
     );
 
     // Place player at spawn or saved checkpoint
@@ -278,7 +322,7 @@ export class Game3DController {
       const cp = this.sector.checkpoints.find((c) => c.id === save.checkpointId);
       if (cp) {
         cp.activated = true;
-        cp.orbMat.emissiveColor = new Color3(0.32, 0.95, 1.0);
+        cp.orbMat.emissiveColor.set(0.32, 0.95, 1.0);
         cp.orbMat.emissiveIntensity = 3.2;
         this.respawnPos.copyFrom(cp.pos);
         this.respawnPos.y += 0.25;
@@ -297,7 +341,7 @@ export class Game3DController {
   }
 
   private bindEvents(): void {
-    window.addEventListener('keydown', (e) => {
+    this.onKeyDownHandler = (e: KeyboardEvent) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         if (this.mode === 'playing') e.preventDefault();
       }
@@ -322,14 +366,13 @@ export class Game3DController {
         }
       }
       this.keys.add(e.code);
-    });
+    };
 
-    window.addEventListener('keyup', (e) => {
+    this.onKeyUpHandler = (e: KeyboardEvent) => {
       this.keys.delete(e.code);
-    });
+    };
 
-    // Optional double-click pointer lock for FPS-style mouse orbit
-    this.canvas.addEventListener('dblclick', () => {
+    this.onDblClickHandler = () => {
       if (this.mode === 'playing' && this.canvas.requestPointerLock) {
         try {
           this.canvas.requestPointerLock();
@@ -337,7 +380,11 @@ export class Game3DController {
           // Ignore if unavailable
         }
       }
-    });
+    };
+
+    window.addEventListener('keydown', this.onKeyDownHandler);
+    window.addEventListener('keyup', this.onKeyUpHandler);
+    this.canvas.addEventListener('dblclick', this.onDblClickHandler);
   }
 
   private wireBridge(): void {
@@ -438,6 +485,20 @@ export class Game3DController {
       this.interactQueued = true;
     };
 
+    GameBridge.chooseEnding = (endingId: EndingId) => {
+      AudioManager.unlock();
+      AudioManager.playCinematicFinale();
+      this.activeEndingId = endingId;
+      const def = getEndingDefinition(endingId);
+      this.cinematicRainMult = def.rainSpeedMult;
+      this.mode = 'cinematic';
+      this.cinematicTimer = 0;
+      this.cinematicStage = 0;
+      this.cameraCtrl.setMode('cinematic');
+      GameBridge.emitScreen('cinematic');
+      GameBridge.emitCinematicSubtitle(def.captions[0] ?? 'The signal settles.');
+    };
+
     GameBridge.onGraphicsQualityChange = (q: GraphicsQuality) => {
       this.applyGraphicsQuality(q);
     };
@@ -487,11 +548,12 @@ export class Game3DController {
       dt,
       this.playerPos,
       this.chrono.active,
-      this.mode === 'cinematic' ? 1.8 : 1.0
+      this.mode === 'cinematic' ? this.cinematicRainMult : 1.0
     );
 
-    // Update custom GLSL depth-aware ray-marched volumetric fog
+    // Update custom GLSL depth-aware ray-marched volumetric fog & atmospheric sky dome
     this.fogPipeline.update(dt, this.chrono.active);
+    this.envSystem.update(dt, this.chrono.active);
 
     // Slowly rotate crystals, reactor rings, and relay arches (freezes during Chrono Shift!)
     if (!this.chrono.active) {
@@ -596,15 +658,16 @@ export class Game3DController {
     const frozen = this.chrono.active;
     for (const c of this.sector.colliders) {
       if (c.kind !== 'moving' || !c.basePos || !c.moveOffset) continue;
-      const prev = c.mesh.position.clone();
+      this.tmpVecA.copyFrom(c.mesh.position);
       if (!frozen) {
         c.simTime = (c.simTime ?? 0) + dt * (c.speed ?? 1);
         const wave = (Math.sin(c.simTime) + 1) * 0.5;
-        c.mesh.position.copyFrom(c.basePos.add(c.moveOffset.scale(wave)));
+        c.moveOffset.scaleToRef(wave, this.tmpVecB);
+        c.basePos.addToRef(this.tmpVecB, c.mesh.position);
       }
-      const dx = c.mesh.position.x - prev.x;
-      const dy = c.mesh.position.y - prev.y;
-      const dz = c.mesh.position.z - prev.z;
+      const dx = c.mesh.position.x - this.tmpVecA.x;
+      const dy = c.mesh.position.y - this.tmpVecA.y;
+      const dz = c.mesh.position.z - this.tmpVecA.z;
       c.minX += dx;
       c.maxX += dx;
       c.minY += dy;
@@ -624,14 +687,12 @@ export class Game3DController {
 
       if (h.kind === 'drone') {
         const wave = (Math.sin(h.simTime * h.speed) + 1) * 0.5;
-        const pos = h.basePos.add(h.moveOffset.scale(wave));
-        h.root.position.copyFrom(pos);
-        h.hitCenter.copyFrom(pos);
+        h.moveOffset.scaleToRef(wave, this.tmpVecB);
+        h.basePos.addToRef(this.tmpVecB, h.root.position);
+        h.hitCenter.copyFrom(h.root.position);
         h.isDangerous = !frozen;
         if (h.glowMat) {
-          h.glowMat.emissiveColor = frozen
-            ? new Color3(0.28, 0.92, 1.0)
-            : new Color3(1.0, 0.22, 0.32);
+          h.glowMat.emissiveColor.copyFrom(frozen ? this.colCyan : this.colRed);
         }
       } else if (h.kind === 'laser' || h.kind === 'shock') {
         const cycle = h.simTime % (h.cycleOn + h.cycleOff);
@@ -642,11 +703,9 @@ export class Game3DController {
         }
         if (h.glowMat) {
           h.glowMat.alpha = frozen ? 0.22 : 0.85;
-          h.glowMat.emissiveColor = frozen
-            ? new Color3(0.3, 0.92, 1.0)
-            : h.kind === 'shock'
-            ? new Color3(0.32, 0.88, 1.0)
-            : new Color3(1.0, 0.22, 0.34);
+          h.glowMat.emissiveColor.copyFrom(
+            frozen ? this.colCyan : h.kind === 'shock' ? this.colCyan : this.colRed
+          );
         }
       } else if (h.kind === 'barrier') {
         h.isDangerous = !frozen;
@@ -654,10 +713,8 @@ export class Game3DController {
           h.beamMesh.isVisible = true;
         }
         if (h.glowMat) {
-          h.glowMat.alpha = frozen ? 0.14 : 0.62;
-          h.glowMat.emissiveColor = frozen
-            ? new Color3(0.25, 0.9, 1.0)
-            : new Color3(1.0, 0.68, 0.25);
+          h.glowMat.alpha = frozen ? 0.14 : 0.58;
+          h.glowMat.emissiveColor.copyFrom(frozen ? this.colCyan : this.colAmber);
         }
       }
     }
@@ -758,15 +815,20 @@ export class Game3DController {
     if (this.isGrounded && !wasGrounded) {
       this.landingSquash = 0.1;
       AudioManager.playLand(this.playerVel.y < -8);
+      if (SaveManager.getSettings().screenShake && !SaveManager.getSettings().reducedMotion) {
+        this.cameraCtrl.triggerLandingDip(Math.min(0.28, Math.abs(this.playerVel.y) * 0.018));
+      }
+      this.rain.triggerFootSplash(this.playerPos, 0.9);
     }
 
-    // Footsteps
+    // Footsteps & speed-reactive wet puddle splashes
     const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
     if (this.isGrounded && horizSpeed > 1.8) {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.stepTimer = horizSpeed > 5.0 ? 0.28 : 0.4;
         AudioManager.playFootstep(horizSpeed > 5.0);
+        this.rain.triggerFootSplash(this.playerPos, Math.min(1, horizSpeed / MOVE_SPEED_3D));
       }
     }
 
@@ -785,17 +847,26 @@ export class Game3DController {
   }
 
   private checkFragments(): void {
+    this.tmpVecA.set(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z);
     for (const f of this.sector.fragments) {
       if (f.collected) continue;
       f.root.position.y = f.pos.y + Math.sin(this.elapsed * 2.6 + f.pos.x) * 0.22;
-      const dist = Vector3.Distance(this.playerPos.add(new Vector3(0, 1.0, 0)), f.root.position);
+      const dist = Vector3.Distance(this.tmpVecA, f.root.position);
       if (dist < 1.85) {
         f.collected = true;
         f.root.setEnabled(false);
         SaveManager.collectFragment(f.id);
         const count = this.getSectorCollectedCount();
         AudioManager.playFragmentCollect(count);
-        this.statusBanner = { text: `${f.label} RECOVERED`, timer: 2.6 };
+        const rec = getFragmentRecord(f.id);
+        this.statusBanner = { text: `${f.label} RECOVERED`, timer: 2.8 };
+        if (rec) {
+          this.activeLore = {
+            title: `${rec.speaker} • ${rec.timestamp}`,
+            message: rec.memory,
+            timer: 7.2,
+          };
+        }
         if (SaveManager.getSettings().screenShake && !SaveManager.getSettings().reducedMotion) {
           this.cameraCtrl.triggerShake(0.14, 0.18);
         }
@@ -810,7 +881,7 @@ export class Game3DController {
       if (cp.activated) continue;
       if (Vector3.Distance(this.playerPos, cp.pos) < 2.5) {
         cp.activated = true;
-        cp.orbMat.emissiveColor = new Color3(0.32, 0.95, 1.0);
+        cp.orbMat.emissiveColor.set(0.32, 0.95, 1.0);
         cp.orbMat.emissiveIntensity = 3.2;
         this.respawnPos.copyFrom(cp.pos);
         this.respawnPos.y += 0.25;
@@ -823,12 +894,12 @@ export class Game3DController {
 
   private checkHazardCollisions(): void {
     if (this.invulnTimer > 0) return;
-    const center = this.playerPos.add(new Vector3(0, 0.95, 0));
+    this.tmpVecA.set(this.playerPos.x, this.playerPos.y + 0.95, this.playerPos.z);
     for (const h of this.sector.hazards) {
       if (!h.isDangerous) continue;
-      const dx = Math.abs(center.x - h.hitCenter.x);
-      const dy = Math.abs(center.y - h.hitCenter.y);
-      const dz = Math.abs(center.z - h.hitCenter.z);
+      const dx = Math.abs(this.tmpVecA.x - h.hitCenter.x);
+      const dy = Math.abs(this.tmpVecA.y - h.hitCenter.y);
+      const dz = Math.abs(this.tmpVecA.z - h.hitCenter.z);
       if (dx < h.halfSize.x + 0.32 && dy < h.halfSize.y + 0.72 && dz < h.halfSize.z + 0.32) {
         this.damageAndRespawn();
         return;
@@ -854,14 +925,14 @@ export class Game3DController {
   private checkExitUnlock(silent: boolean): void {
     if (this.getSectorCollectedCount() >= FRAGMENTS_PER_SECTOR && !this.exitUnlocked) {
       this.exitUnlocked = true;
-      this.sector.exitBeaconMat.emissiveColor = new Color3(1.0, 0.74, 0.34);
-      this.sector.exitBeaconMat.emissiveIntensity = 3.8;
+      this.sector.exitBeaconMat.emissiveColor.set(1.0, 0.74, 0.34);
+      this.sector.exitBeaconMat.emissiveIntensity = 3.2;
       this.sector.exitBeaconBeam.isVisible = true;
       if (!silent) {
         AudioManager.playBeaconUnlock();
         this.statusBanner = {
           text: this.sector.isFinalRelay
-            ? 'CORE RELAY ARMED — PROCEED TO SUMMIT'
+            ? 'CORE RELAY ARMED — CHOOSE YOUR ENDING'
             : 'SECTOR RELAY UNLOCKED',
           timer: 3.4,
         };
@@ -882,6 +953,29 @@ export class Game3DController {
         prompt: `REQUIRES ${rem} MORE FRAGMENT${rem === 1 ? '' : 'S'}`,
         action: () => AudioManager.playChronoDenied(),
       };
+    }
+
+    for (const e of this.sector.echoes) {
+      if (Vector3.Distance(this.playerPos, e.pos) < 3.1) {
+        return {
+          prompt: e.discovered ? 'E — REPLAY TEMPORAL ECHO' : 'E — RECORD TEMPORAL ECHO',
+          action: () => {
+            const isNew = SaveManager.discoverEcho(e.id);
+            e.discovered = true;
+            e.orbMat.emissiveColor.set(1.0, 0.7, 0.32);
+            AudioManager.playTerminal();
+            this.activeLore = {
+              title: `${e.title} — ${e.speaker}`,
+              message: e.memory,
+              timer: 7.5,
+            };
+            if (isNew) {
+              this.statusBanner = { text: 'TEMPORAL ECHO LOGGED', timer: 2.6 };
+            }
+            this.pushHud(true);
+          },
+        };
+      }
     }
 
     for (const t of this.sector.terminals) {
@@ -910,13 +1004,12 @@ export class Game3DController {
     SaveManager.setActiveRunTime(this.totalRunTimeMs);
 
     if (this.sector.isFinalRelay) {
-      this.mode = 'cinematic';
-      this.cinematicTimer = 0;
-      this.cinematicStage = 0;
-      this.cameraCtrl.setMode('cinematic');
-      GameBridge.emitScreen('cinematic');
-      AudioManager.playCinematicFinale();
-      GameBridge.emitCinematicSubtitle('Nine fragments converge inside the geothermal core.');
+      // Present the real 3-Ending Decision screen at the Core Signal Relay!
+      this.mode = 'paused';
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.();
+      }
+      GameBridge.emitScreen('choice');
       return;
     }
 
@@ -933,18 +1026,22 @@ export class Game3DController {
 
   private updateCinematic(dt: number): void {
     this.cinematicTimer += dt;
-    if (this.cinematicStage === 0 && this.cinematicTimer > 2.2) {
+    const def = getEndingDefinition(this.activeEndingId);
+    const dawnT = Math.max(0, Math.min(1, (this.cinematicTimer - 1.2) / 4.2));
+    this.envSystem.setDawnMix(dawnT * def.dawnMix);
+
+    if (this.cinematicStage === 0 && this.cinematicTimer > 2.3) {
       this.cinematicStage = 1;
-      this.clockText = '02:18';
-      this.renderPipeline.imageProcessing.exposure = 1.48;
-      GameBridge.emitCinematicSubtitle('02:18 AM — The signal breathes again.');
-    } else if (this.cinematicStage === 1 && this.cinematicTimer > 4.6) {
+      this.clockText = def.clockEnd;
+      this.renderPipeline.imageProcessing.exposure = def.exposure;
+      GameBridge.emitCinematicSubtitle(def.captions[1] ?? def.title);
+    } else if (this.cinematicStage === 1 && this.cinematicTimer > 4.7) {
       this.cinematicStage = 2;
-      GameBridge.emitCinematicSubtitle('Across the skyline, the city wakes to a cyan horizon.');
-    } else if (this.cinematicStage === 2 && this.cinematicTimer > 6.8) {
+      GameBridge.emitCinematicSubtitle(def.captions[2] ?? def.summary);
+    } else if (this.cinematicStage === 2 && this.cinematicTimer > 7.2) {
       this.cinematicStage = 3;
       GameBridge.emitCinematicSubtitle(null);
-      const res = SaveManager.completeGame(this.totalRunTimeMs);
+      const res = SaveManager.completeGame(this.totalRunTimeMs, this.activeEndingId);
       const save = SaveManager.getSave();
       GameBridge.emitResults({
         totalTimeMs: this.totalRunTimeMs,
@@ -952,6 +1049,12 @@ export class Game3DController {
         isNewBest: res.isNewBest,
         totalFragments: save.collectedFragments.length,
         maxFragments: TOTAL_FRAGMENTS,
+        echoesDiscovered: save.discoveredEchoes.length,
+        echoesTotal: TOTAL_ECHOES,
+        endingId: this.activeEndingId,
+        endingTitle: def.title,
+        endingSummary: def.summary,
+        unlockedEndings: save.unlockedEndings,
         completedSectors: save.completedSectors,
         sectorTimesMs: save.sectorBestTimesMs,
       });
@@ -977,7 +1080,7 @@ export class Game3DController {
       sectorTitle: this.sector.title,
       objective: this.exitUnlocked
         ? this.sector.isFinalRelay
-          ? 'Activate the Core Signal Relay'
+          ? 'Interact with Core Relay to choose an ending'
           : 'Proceed to the unlocked Sector Relay'
         : this.sector.objective,
       sectorFragments: this.getSectorCollectedCount(),
@@ -987,6 +1090,9 @@ export class Game3DController {
       chronoEnergy: this.chrono.energy,
       chronoActive: this.chrono.active,
       chronoCooldown: this.chrono.isExhausted,
+      temporalState: this.chrono.active ? 'afterlight' : 'still',
+      echoesDiscovered: save.discoveredEchoes.length,
+      echoesTotal: TOTAL_ECHOES,
       elapsedMs: this.totalRunTimeMs,
       interactPrompt: near ? near.prompt : null,
       loreTitle: this.activeLore?.title ?? null,
@@ -996,5 +1102,23 @@ export class Game3DController {
       clockText: this.clockText,
       damageFlash: this.damageFlash,
     });
+  }
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDownHandler);
+    window.removeEventListener('keyup', this.onKeyUpHandler);
+    window.removeEventListener('resize', this.onResizeHandler);
+    this.canvas.removeEventListener('dblclick', this.onDblClickHandler);
+
+    this.sector?.dispose();
+    this.rain.dispose();
+    this.fogPipeline.dispose();
+    this.renderPipeline.dispose();
+    this.vesper.dispose();
+    this.cameraCtrl.dispose();
+    this.envSystem.dispose();
+    this.mats.dispose();
+    this.scene.dispose();
+    this.engine.dispose();
   }
 }

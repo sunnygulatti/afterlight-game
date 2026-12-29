@@ -2,7 +2,7 @@ export const GAME_TITLE = 'AFTERLIGHT';
 export const GAME_SUBTITLE = 'THE LAST SIGNAL';
 export const SAVE_STORAGE_KEY = 'afterlight_save_v1';
 export const SETTINGS_STORAGE_KEY = 'afterlight_settings_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const TOTAL_SECTORS = 3;
 export const TOTAL_FRAGMENTS = 9;

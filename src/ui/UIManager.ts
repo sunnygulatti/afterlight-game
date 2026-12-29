@@ -1,7 +1,10 @@
+import { ECHO_RECORDS, FRAGMENT_RECORDS } from '../game/data/narrative';
 import { AudioManager } from '../game/systems/AudioManager';
+import { evaluateEndings } from '../game/systems/EndingSystem';
 import { GameBridge } from '../game/systems/GameBridge';
 import { SaveManager } from '../game/systems/SaveManager';
 import type {
+  EndingId,
   HudSnapshot,
   ResultsSnapshot,
   ScreenId,
@@ -129,6 +132,7 @@ export class UIManager {
 
           <div class="hud-right">
             <div class="hud-block hud-timer" id="hud-timer">00:00</div>
+            <button class="hud-icon-btn" id="btn-archive" aria-label="Signal Archive">ARCHIVE</button>
             <button class="hud-icon-btn" id="btn-pause" aria-label="Pause Game">II PAUSE</button>
           </div>
         </div>
@@ -143,12 +147,15 @@ export class UIManager {
         <div class="hud-bottom">
           <div class="hud-block chrono-widget">
             <div class="chrono-label-row">
-              <span>CHRONO SHIFT [SHIFT]</span>
+              <span id="temporal-label">STATE: STILL</span>
               <span id="chrono-status">READY</span>
             </div>
             <div class="chrono-bar-track">
               <div class="chrono-bar-fill" id="chrono-fill"></div>
             </div>
+          </div>
+          <div class="hud-block" style="font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.14em; color:#f5b864;">
+            <span id="hud-echoes">ECHOES 0/6</span>
           </div>
         </div>
 
@@ -169,6 +176,35 @@ export class UIManager {
       <!-- CINEMATIC OVERLAY -->
       <section class="screen cinematic-screen" id="screen-cinematic">
         <div class="cinematic-caption" id="cinematic-caption"></div>
+      </section>
+
+      <!-- SIGNAL ARCHIVE (FRAGMENTS, ECHOES, ENDINGS) -->
+      <section class="screen modal-backdrop" id="screen-archive" aria-label="Signal Archive">
+        <div class="modal-card" style="width:min(680px, 100%);">
+          <div>
+            <h2 class="modal-title">Signal Archive</h2>
+            <div class="modal-subtitle" id="archive-summary">Evidence, Echoes & Unlocked Endings</div>
+          </div>
+          <div id="archive-content" style="display:flex; flex-direction:column; gap:10px; max-height:56vh; overflow-y:auto; padding-right:4px;"></div>
+          <div class="modal-footer">
+            <button class="btn btn-primary" id="btn-archive-close">Close Archive</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL CORE RELAY CHOICE (3 REAL ENDINGS) -->
+      <section class="screen modal-backdrop" id="screen-choice" aria-label="Choose Your Ending">
+        <div class="modal-card" style="width:min(640px, 100%);">
+          <div>
+            <div class="menu-badge" style="margin-bottom:8px;">
+              <span class="menu-badge-dot"></span>
+              <span>CORE SIGNAL RELAY — FINAL DECISION</span>
+            </div>
+            <h2 class="modal-title">Choose the Fate of 02:17 AM</h2>
+            <div class="modal-subtitle" id="choice-prereq">All 9 Fragments Converged</div>
+          </div>
+          <div id="choice-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
       </section>
 
       <!-- PAUSE MENU -->
@@ -215,6 +251,7 @@ export class UIManager {
             <label class="setting-row">
               <span>Graphics Quality</span>
               <select id="set-quality" style="background:#0c182c;color:#eef5ff;border:1px solid rgba(77,224,232,0.4);border-radius:4px;padding:6px 10px;font-family:var(--font-mono);font-size:12px;">
+                <option value="ultra">Ultra (Max Fog / Dense Rain)</option>
                 <option value="high">High (Full PBR / 1024px Reflections)</option>
                 <option value="medium">Medium (Balanced)</option>
                 <option value="low">Low (Performance)</option>
@@ -332,6 +369,8 @@ export class UIManager {
       'settings',
       'howto',
       'credits',
+      'archive',
+      'choice',
       'results',
       'cinematic',
     ];
@@ -406,6 +445,16 @@ export class UIManager {
       this.showScreen('credits');
     });
 
+    document.getElementById('btn-archive')?.addEventListener('click', () => {
+      AudioManager.playMenuClick();
+      this.returnScreenFromModal = 'hud';
+      this.renderArchive();
+      this.showScreen('archive');
+    });
+    document.getElementById('btn-archive-close')?.addEventListener('click', () => {
+      AudioManager.playMenuClick();
+      this.showScreen(this.returnScreenFromModal);
+    });
     document.getElementById('btn-pause')?.addEventListener('click', () => {
       GameBridge.pauseGame();
     });
@@ -479,7 +528,7 @@ export class UIManager {
     bindRange('set-sens', 'controlSensitivity');
 
     document.getElementById('set-quality')?.addEventListener('change', (e) => {
-      const q = (e.target as HTMLSelectElement).value as 'low' | 'medium' | 'high';
+      const q = (e.target as HTMLSelectElement).value as 'low' | 'medium' | 'high' | 'ultra';
       SaveManager.updateSettings({ graphicsQuality: q });
       GameBridge.onGraphicsQualityChange(q);
     });
@@ -599,6 +648,87 @@ export class UIManager {
     });
   }
 
+  private renderArchive(): void {
+    const save = SaveManager.getSave();
+    const evalRes = evaluateEndings(save);
+    const summary = document.getElementById('archive-summary');
+    const content = document.getElementById('archive-content');
+    if (summary) {
+      summary.textContent = `Fragments ${save.collectedFragments.length}/9 • Echoes ${save.discoveredEchoes.length}/6 • Endings ${save.unlockedEndings.length}/3`;
+    }
+    if (!content) return;
+    content.innerHTML = '';
+
+    const addSection = (heading: string) => {
+      const h = document.createElement('div');
+      h.style.cssText = 'font-family:var(--font-mono);font-size:10.5px;letter-spacing:0.2em;color:#4de0e8;margin-top:6px;';
+      h.textContent = heading;
+      content.appendChild(h);
+    };
+
+    const addCard = (title: string, body: string, unlocked: boolean) => {
+      const card = document.createElement('div');
+      card.style.cssText = `padding:10px 12px;border-radius:6px;border:1px solid ${unlocked ? 'rgba(77,224,232,0.34)' : 'rgba(255,255,255,0.08)'};background:rgba(10,20,38,0.72);opacity:${unlocked ? '1' : '0.45'};`;
+      card.innerHTML = `<div style="font-family:var(--font-mono);font-size:11px;color:${unlocked ? '#f5b864' : '#9ab2d0'};margin-bottom:4px;">${title}</div><div style="font-size:12.5px;line-height:1.45;color:#e6f0ff;">${body}</div>`;
+      content.appendChild(card);
+    };
+
+    addSection('SIGNAL FRAGMENTS');
+    for (const rec of Object.values(FRAGMENT_RECORDS)) {
+      const has = save.collectedFragments.includes(rec.id);
+      addCard(
+        has ? `${rec.title} — ${rec.speaker}` : `${rec.title} [UNRECOVERED]`,
+        has ? rec.memory : 'Recover this fragment to decrypt its memory trace.',
+        has
+      );
+    }
+
+    addSection('TEMPORAL ECHOES');
+    for (const echo of ECHO_RECORDS) {
+      const has = save.discoveredEchoes.includes(echo.id);
+      addCard(
+        has ? `${echo.title} — ${echo.speaker}` : `${echo.title} [UNDISCOVERED]`,
+        has ? echo.memory : 'Explore the sector to record this echo.',
+        has
+      );
+    }
+
+    addSection('HIDDEN SYNTHESIS STATUS');
+    addCard(
+      evalRes.hiddenUnlocked ? 'THE AFTERLIGHT — UNLOCKED' : 'THE AFTERLIGHT — LOCKED',
+      evalRes.hiddenUnlocked
+        ? 'All prerequisites met. The hidden synthesis ending will appear at the Core Signal Relay.'
+        : `Requires 9/9 Signal Fragments (${evalRes.fragmentsCollected}/9) and ${evalRes.echoesRequired} Temporal Echoes (${evalRes.echoesDiscovered}/${evalRes.echoesRequired}).`,
+      evalRes.hiddenUnlocked
+    );
+  }
+
+  private renderChoices(): void {
+    const save = SaveManager.getSave();
+    const evalRes = evaluateEndings(save);
+    const list = document.getElementById('choice-list');
+    const prereq = document.getElementById('choice-prereq');
+    if (prereq) {
+      prereq.textContent = evalRes.hiddenUnlocked
+        ? 'All 9 Fragments & Echoes Aligned — Hidden Path Unlocked'
+        : `Fragments ${evalRes.fragmentsCollected}/9 • Echoes ${evalRes.echoesDiscovered}/6`;
+    }
+    if (!list) return;
+    list.innerHTML = '';
+
+    for (const end of evalRes.availableEndings) {
+      const btn = document.createElement('button');
+      btn.className = end.hidden ? 'btn btn-primary' : 'btn';
+      btn.style.cssText = 'flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:14px 16px;';
+      btn.innerHTML = `<div style="display:flex;width:100%;justify-content:space-between;align-items:center;"><span style="color:${end.hidden ? '#ffd58a' : '#eef5ff'};font-weight:700;">${end.title}</span><span class="btn-meta">${end.subtitle}</span></div><span style="font-family:var(--font-display);text-transform:none;letter-spacing:0;font-size:12px;color:rgba(205,222,244,0.8);">${end.summary}</span>`;
+      btn.addEventListener('click', () => {
+        AudioManager.playMenuClick();
+        GameBridge.chooseEnding(end.id as EndingId);
+      });
+      list.appendChild(btn);
+    }
+  }
+
   private showScreen(screen: ScreenId): void {
     this.currentScreen = screen;
     for (const [id, el] of this.screens.entries()) {
@@ -606,6 +736,8 @@ export class UIManager {
     }
     if (screen === 'menu') {
       this.refreshMenuMeta();
+    } else if (screen === 'choice') {
+      this.renderChoices();
     }
   }
 
@@ -634,6 +766,15 @@ export class UIManager {
     this.hudFragTotal.textContent = `${hud.totalFragments}/${hud.totalFragmentsMax}`;
     this.hudTimer.textContent = formatTime(hud.elapsedMs);
     this.hudClock.textContent = `${hud.clockText} AM`;
+
+    const echoEl = document.getElementById('hud-echoes');
+    if (echoEl) echoEl.textContent = `ECHOES ${hud.echoesDiscovered}/${hud.echoesTotal}`;
+
+    const tLabel = document.getElementById('temporal-label');
+    if (tLabel) {
+      tLabel.textContent = hud.temporalState === 'afterlight' ? 'STATE: AFTERLIGHT' : 'STATE: STILL';
+      tLabel.style.color = hud.temporalState === 'afterlight' ? '#4de0e8' : '';
+    }
 
     this.chronoFill.style.width = `${Math.max(0, Math.min(100, hud.chronoEnergy))}%`;
     this.chronoFill.classList.toggle('cooldown', hud.chronoCooldown);
@@ -679,8 +820,6 @@ export class UIManager {
       res.bestTimeMs !== null ? formatTime(res.bestTimeMs) : formatTime(res.totalTimeMs);
     this.resultsFragments.textContent = `${res.totalFragments} / ${res.maxFragments}`;
     this.resultsSectors.textContent = `${res.completedSectors.length} / 3`;
-    this.resultsBadge.innerHTML = `<span class="menu-badge-dot"></span><span>${
-      res.isNewBest ? 'NEW RECORD — 02:18 AM' : 'SIGNAL RESTORED — 02:18 AM'
-    }</span>`;
+    this.resultsBadge.innerHTML = `<span class="menu-badge-dot"></span><span>${res.endingTitle.toUpperCase()} — ${res.unlockedEndings.length}/3 ENDINGS</span>`;
   }
 }

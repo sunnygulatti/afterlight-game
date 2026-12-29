@@ -1,22 +1,24 @@
 import { FreeCamera, Ray, type Scene, Vector3 } from '@babylonjs/core';
 
 /**
- * Smooth third-person perspective orbit camera with spring follow,
- * mouse/pointer-lock orbit, touch drag rotation, pitch clamping,
- * Chrono Shift FOV punch, and scene raycast collision avoidance.
+ * Smooth third-person perspective orbit camera with zero per-frame allocations,
+ * spring follow, mouse/pointer-lock orbit, touch drag rotation, pitch clamping,
+ * Chrono Shift FOV punch, scene raycast collision avoidance, and full dispose().
  */
 export class ThirdPersonCamera {
   public camera: FreeCamera;
-  public yaw = 0; // Radians around world Y
-  public pitch = 0.24; // Radians vertical angle
+  public yaw = 0;
+  public pitch = 0.24;
   public distance = 8.4;
   public targetOffset = new Vector3(0, 1.85, 0);
 
   private currentLookAt = new Vector3(0, 2, 0);
   private currentPos = new Vector3(0, 4, -8);
-  private baseFov = 0.96; // ~55 deg cinematic FOV
+  private baseFov = 0.96;
   private shakeTimer = 0;
   private shakeStrength = 0;
+  private landingDip = 0;
+  private bobTime = 0;
   private isDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -26,28 +28,37 @@ export class ThirdPersonCamera {
   private mode: 'menu' | 'gameplay' | 'cinematic' = 'menu';
   private menuOrbitTime = 0;
 
+  // Reusable scratch objects (zero per-frame allocations)
+  private readonly tmpFocus = new Vector3();
+  private readonly tmpIdeal = new Vector3();
+  private readonly tmpRayDir = new Vector3();
+  private readonly tmpForward = new Vector3();
+  private readonly tmpRight = new Vector3();
+  private readonly tmpRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1);
+
+  // Stored listeners for deterministic cleanup
+  private onPointerDown: (e: PointerEvent) => void;
+  private onPointerMove: (e: PointerEvent) => void;
+  private onPointerUp: () => void;
+  private onWheel: (e: WheelEvent) => void;
+
   constructor(scene: Scene, canvas: HTMLCanvasElement) {
     this.scene = scene;
     this.canvas = canvas;
     this.camera = new FreeCamera('afterlight_tp_cam', new Vector3(0, 4, -10), scene);
     this.camera.minZ = 0.25;
-    this.camera.maxZ = 220;
+    this.camera.maxZ = 280;
     this.camera.fov = this.baseFov;
     scene.activeCamera = this.camera;
 
-    this.bindInput();
-  }
-
-  private bindInput(): void {
-    const onPointerDown = (e: PointerEvent) => {
-      if (this.mode !== 'gameplay') return;
-      if (e.target !== this.canvas) return;
+    this.onPointerDown = (e: PointerEvent) => {
+      if (this.mode !== 'gameplay' || e.target !== this.canvas) return;
       this.isDragging = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     };
 
-    const onPointerMove = (e: PointerEvent) => {
+    this.onPointerMove = (e: PointerEvent) => {
       if (this.mode !== 'gameplay') return;
       if (document.pointerLockElement === this.canvas) {
         this.yaw += e.movementX * 0.0028 * this.sensitivity;
@@ -62,26 +73,24 @@ export class ThirdPersonCamera {
       }
     };
 
-    const onPointerUp = () => {
+    this.onPointerUp = () => {
       this.isDragging = false;
     };
 
-    const onWheel = (e: WheelEvent) => {
+    this.onWheel = (e: WheelEvent) => {
       if (this.mode !== 'gameplay') return;
       this.distance = Math.max(4.8, Math.min(13.5, this.distance + e.deltaY * 0.004));
     };
 
-    this.canvas.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    this.canvas.addEventListener('wheel', onWheel, { passive: true });
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
   }
 
   setMode(mode: 'menu' | 'gameplay' | 'cinematic'): void {
     this.mode = mode;
-    if (mode !== 'gameplay') {
-      this.isDragging = false;
-    }
+    if (mode !== 'gameplay') this.isDragging = false;
   }
 
   setSensitivity(val: number): void {
@@ -93,25 +102,34 @@ export class ThirdPersonCamera {
     this.shakeStrength = Math.max(this.shakeStrength, strength);
   }
 
+  triggerLandingDip(strength = 0.22): void {
+    this.landingDip = Math.max(this.landingDip, strength);
+  }
+
   snapToTarget(targetPos: Vector3, yaw = 0): void {
     this.yaw = yaw;
-    const focus = targetPos.add(this.targetOffset);
-    this.currentLookAt.copyFrom(focus);
+    targetPos.addToRef(this.targetOffset, this.tmpFocus);
+    this.currentLookAt.copyFrom(this.tmpFocus);
+    const horiz = Math.cos(this.pitch) * this.distance;
     this.currentPos.set(
-      focus.x - Math.sin(this.yaw) * Math.cos(this.pitch) * this.distance,
-      focus.y + Math.sin(this.pitch) * this.distance,
-      focus.z - Math.cos(this.yaw) * Math.cos(this.pitch) * this.distance
+      this.tmpFocus.x - Math.sin(this.yaw) * horiz,
+      this.tmpFocus.y + Math.sin(this.pitch) * this.distance,
+      this.tmpFocus.z - Math.cos(this.yaw) * horiz
     );
     this.camera.position.copyFrom(this.currentPos);
     this.camera.setTarget(this.currentLookAt);
   }
 
   getForwardXZ(): Vector3 {
-    return new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).normalize();
+    this.tmpForward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    this.tmpForward.normalize();
+    return this.tmpForward;
   }
 
   getRightXZ(): Vector3 {
-    return new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
+    this.tmpRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    this.tmpRight.normalize();
+    return this.tmpRight;
   }
 
   addTouchOrbit(dx: number, dy: number): void {
@@ -120,22 +138,20 @@ export class ThirdPersonCamera {
   }
 
   update(dt: number, targetPos: Vector3, chronoActive: boolean, allowShake: boolean): void {
-    // FOV shift punch on Chrono Shift
     const targetFov = chronoActive ? this.baseFov + 0.08 : this.baseFov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
 
     if (this.mode === 'menu') {
-      // Sweeping heroic camera framing Vesper, wet street reflection, buildings & volumetric fog
       this.menuOrbitTime += dt;
-      const focus = new Vector3(targetPos.x + 1.4, targetPos.y + 2.4, targetPos.z + 6.0);
+      this.tmpFocus.set(targetPos.x + 1.4, targetPos.y + 2.4, targetPos.z + 6.0);
       const orbitAngle = Math.sin(this.menuOrbitTime * 0.16) * 0.24 - 0.36;
-      const camPos = new Vector3(
+      this.tmpIdeal.set(
         targetPos.x + Math.sin(orbitAngle) * 10.5 - 2.2,
         targetPos.y + 2.95 + Math.sin(this.menuOrbitTime * 0.28) * 0.22,
         targetPos.z - 8.2
       );
-      this.currentPos = Vector3.Lerp(this.currentPos, camPos, Math.min(1, dt * 2.5));
-      this.currentLookAt = Vector3.Lerp(this.currentLookAt, focus, Math.min(1, dt * 2.5));
+      Vector3.LerpToRef(this.currentPos, this.tmpIdeal, Math.min(1, dt * 2.5), this.currentPos);
+      Vector3.LerpToRef(this.currentLookAt, this.tmpFocus, Math.min(1, dt * 2.5), this.currentLookAt);
       this.camera.position.copyFrom(this.currentPos);
       this.camera.setTarget(this.currentLookAt);
       return;
@@ -143,44 +159,53 @@ export class ThirdPersonCamera {
 
     if (this.mode === 'cinematic') {
       this.menuOrbitTime += dt;
-      const focus = new Vector3(targetPos.x, targetPos.y + 2.6, targetPos.z);
-      const camPos = new Vector3(
+      this.tmpFocus.set(targetPos.x, targetPos.y + 2.6, targetPos.z);
+      this.tmpIdeal.set(
         targetPos.x + Math.sin(this.menuOrbitTime * 0.35) * 11,
         targetPos.y + 4.4,
         targetPos.z - Math.cos(this.menuOrbitTime * 0.35) * 11
       );
-      this.currentPos = Vector3.Lerp(this.currentPos, camPos, Math.min(1, dt * 2.2));
-      this.currentLookAt = Vector3.Lerp(this.currentLookAt, focus, Math.min(1, dt * 3.0));
+      Vector3.LerpToRef(this.currentPos, this.tmpIdeal, Math.min(1, dt * 2.2), this.currentPos);
+      Vector3.LerpToRef(this.currentLookAt, this.tmpFocus, Math.min(1, dt * 3.0), this.currentLookAt);
       this.camera.position.copyFrom(this.currentPos);
       this.camera.setTarget(this.currentLookAt);
       return;
     }
 
-    const focus = targetPos.add(this.targetOffset);
+    targetPos.addToRef(this.targetOffset, this.tmpFocus);
     const horiz = Math.cos(this.pitch) * this.distance;
-    const ideal = new Vector3(
-      focus.x - Math.sin(this.yaw) * horiz,
-      focus.y + Math.sin(this.pitch) * this.distance,
-      focus.z - Math.cos(this.yaw) * horiz
+    this.tmpIdeal.set(
+      this.tmpFocus.x - Math.sin(this.yaw) * horiz,
+      this.tmpFocus.y + Math.sin(this.pitch) * this.distance,
+      this.tmpFocus.z - Math.cos(this.yaw) * horiz
     );
 
-    // Camera collision pull-in against solid world architecture
-    const rayDir = ideal.subtract(focus);
-    const rayLen = rayDir.length();
+    this.tmpIdeal.subtractToRef(this.tmpFocus, this.tmpRayDir);
+    const rayLen = this.tmpRayDir.length();
     if (rayLen > 0.2) {
-      const ray = new Ray(focus, rayDir.scale(1 / rayLen), rayLen);
-      const hit = this.scene.pickWithRay(ray, (m) => m.isPickable && m.metadata?.cameraCollider === true);
+      this.tmpRay.origin.copyFrom(this.tmpFocus);
+      this.tmpRayDir.scaleToRef(1 / rayLen, this.tmpRay.direction);
+      this.tmpRay.length = rayLen;
+      const hit = this.scene.pickWithRay(
+        this.tmpRay,
+        (m) => m.isPickable && m.metadata?.cameraCollider === true
+      );
       if (hit?.hit && hit.distance < rayLen && hit.distance > 1.2) {
-        ideal.copyFrom(focus.add(rayDir.scale((hit.distance - 0.35) / rayLen)));
+        const pull = (hit.distance - 0.35) / rayLen;
+        this.tmpFocus.addToRef(this.tmpRayDir.scaleToRef(pull, this.tmpRayDir), this.tmpIdeal);
       }
     }
 
-    // Smooth spring interpolation
-    const t = Math.min(1, dt * 9.5);
-    this.currentPos = Vector3.Lerp(this.currentPos, ideal, t);
-    this.currentLookAt = Vector3.Lerp(this.currentLookAt, focus, Math.min(1, dt * 14));
+    // Smooth spring interpolation + restrained landing dip & breath sway
+    Vector3.LerpToRef(this.currentPos, this.tmpIdeal, Math.min(1, dt * 9.5), this.currentPos);
+    Vector3.LerpToRef(this.currentLookAt, this.tmpFocus, Math.min(1, dt * 14), this.currentLookAt);
+
+    this.landingDip *= Math.max(0, 1 - dt * 9.5);
+    this.bobTime += dt;
+    const subtleSway = allowShake ? Math.sin(this.bobTime * 1.4) * 0.018 : 0;
 
     this.camera.position.copyFrom(this.currentPos);
+    this.camera.position.y += subtleSway - this.landingDip;
 
     if (this.shakeTimer > 0 && allowShake) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
@@ -189,5 +214,13 @@ export class ThirdPersonCamera {
     }
 
     this.camera.setTarget(this.currentLookAt);
+  }
+
+  dispose(): void {
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    this.camera.dispose();
   }
 }

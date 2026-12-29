@@ -83,7 +83,7 @@ export class VesperCharacter3D {
     torso.position.y = 0.12;
     torso.scaling.z = 0.72;
 
-    // Chest harness armor plate
+    // Chest harness armor plate & diagonal shoulder straps
     const chest = addPart(
       MeshBuilder.CreateBox('vesper_chest_plate', { width: 0.36, height: 0.26, depth: 0.3 }, scene),
       this.bodyPivot,
@@ -91,19 +91,36 @@ export class VesperCharacter3D {
     );
     chest.position.set(0, 0.2, 0.04);
 
+    for (const sx of [-0.14, 0.14]) {
+      const strap = addPart(
+        MeshBuilder.CreateBox(`vesper_strap_${sx}`, { width: 0.05, height: 0.34, depth: 0.36 }, scene),
+        this.bodyPivot,
+        mats.characterTrim
+      );
+      strap.position.set(sx, 0.24, 0.0);
+    }
+
     // Subtle glowing chest telemetry strip
     const chestStrip = addPart(
-      MeshBuilder.CreateBox('vesper_chest_glow', { width: 0.16, height: 0.035, depth: 0.04 }, scene),
+      MeshBuilder.CreateBox('vesper_chest_glow', { width: 0.16, height: 0.032, depth: 0.04 }, scene),
       this.bodyPivot,
       this.visorMat
     );
-    chestStrip.position.set(0, 0.24, 0.19);
+    chestStrip.position.set(0, 0.24, 0.195);
+
+    // High collar rim framing hood silhouette
+    const collar = addPart(
+      MeshBuilder.CreateTorus('vesper_collar', { diameter: 0.42, thickness: 0.055, tessellation: 18 }, scene),
+      this.bodyPivot,
+      mats.characterTrim
+    );
+    collar.position.set(0, 0.4, 0.0);
 
     // Flared lower weather-cloak coat
     const coat = addPart(
       MeshBuilder.CreateCylinder(
         'vesper_coat',
-        { diameterTop: 0.4, diameterBottom: 0.66, height: 0.52, tessellation: 14 },
+        { diameterTop: 0.4, diameterBottom: 0.68, height: 0.54, tessellation: 16 },
         scene
       ),
       this.bodyPivot,
@@ -112,40 +129,56 @@ export class VesperCharacter3D {
     coat.position.set(0, -0.26, -0.02);
     coat.scaling.z = 0.78;
 
-    // Chrono Capacitor Backpack
+    // Chrono Capacitor Backpack with dual metallic vent rails
     const pack = addPart(
-      MeshBuilder.CreateBox('vesper_backpack', { width: 0.32, height: 0.44, depth: 0.18 }, scene),
+      MeshBuilder.CreateBox('vesper_backpack', { width: 0.34, height: 0.46, depth: 0.18 }, scene),
       this.bodyPivot,
       mats.characterArmor
     );
     pack.position.set(0, 0.14, -0.22);
 
+    for (const sx of [-0.14, 0.14]) {
+      const rail = addPart(
+        MeshBuilder.CreateBox(`vesper_pack_rail_${sx}`, { width: 0.05, height: 0.4, depth: 0.06 }, scene),
+        this.bodyPivot,
+        mats.characterTrim
+      );
+      rail.position.set(sx, 0.14, -0.31);
+    }
+
     const core = addPart(
-      MeshBuilder.CreateCylinder('vesper_pack_core', { diameter: 0.11, height: 0.28, tessellation: 10 }, scene),
+      MeshBuilder.CreateCylinder('vesper_pack_core', { diameter: 0.11, height: 0.28, tessellation: 12 }, scene),
       this.bodyPivot,
       this.chronoCoreMat
     );
-    core.position.set(0, 0.14, -0.32);
+    core.position.set(0, 0.14, -0.33);
 
-    // Hooded Head + Helmet + Glowing Visor
+    // Hooded Head + Helmet + Metallic Visor Bezel + Glowing Visor Slit
     this.headPivot = new TransformNode('vesper_head_pivot', scene);
     this.headPivot.parent = this.bodyPivot;
     this.headPivot.position.y = 0.48;
 
     const hood = addPart(
-      MeshBuilder.CreateSphere('vesper_hood', { diameter: 0.36, segments: 14 }, scene),
+      MeshBuilder.CreateSphere('vesper_hood', { diameter: 0.37, segments: 16 }, scene),
       this.headPivot,
       mats.characterCloak
     );
     hood.position.set(0, 0.1, -0.01);
-    hood.scaling.set(0.95, 1.05, 1.08);
+    hood.scaling.set(0.96, 1.05, 1.09);
+
+    const visorFrame = addPart(
+      MeshBuilder.CreateBox('vesper_visor_frame', { width: 0.27, height: 0.095, depth: 0.12 }, scene),
+      this.headPivot,
+      mats.characterTrim
+    );
+    visorFrame.position.set(0, 0.11, 0.13);
 
     const visor = addPart(
-      MeshBuilder.CreateBox('vesper_visor', { width: 0.24, height: 0.065, depth: 0.1 }, scene),
+      MeshBuilder.CreateBox('vesper_visor', { width: 0.23, height: 0.056, depth: 0.1 }, scene),
       this.headPivot,
       this.visorMat
     );
-    visor.position.set(0, 0.11, 0.14);
+    visor.position.set(0, 0.11, 0.155);
 
     // Shoulder pauldrons & articulated Arms
     this.armLPivot = new TransformNode('vesper_arm_l', scene);
@@ -161,16 +194,16 @@ export class VesperCharacter3D {
       ['r', this.armRPivot],
     ] as const) {
       const pauldron = addPart(
-        MeshBuilder.CreateSphere(`vesper_pauldron_${side}`, { diameter: 0.16, segments: 10 }, scene),
+        MeshBuilder.CreateSphere(`vesper_pauldron_${side}`, { diameter: 0.17, segments: 12 }, scene),
         pivot,
-        mats.characterArmor
+        mats.characterTrim
       );
       pauldron.position.y = 0;
 
       const arm = addPart(
         MeshBuilder.CreateCylinder(
           `vesper_arm_mesh_${side}`,
-          { diameterTop: 0.11, diameterBottom: 0.085, height: 0.52, tessellation: 10 },
+          { diameterTop: 0.11, diameterBottom: 0.085, height: 0.52, tessellation: 12 },
           scene
         ),
         pivot,
@@ -178,15 +211,22 @@ export class VesperCharacter3D {
       );
       arm.position.y = -0.26;
 
+      const elbow = addPart(
+        MeshBuilder.CreateSphere(`vesper_elbow_${side}`, { diameter: 0.115, segments: 10 }, scene),
+        pivot,
+        mats.characterArmor
+      );
+      elbow.position.y = -0.25;
+
       const cuff = addPart(
-        MeshBuilder.CreateTorus(`vesper_cuff_${side}`, { diameter: 0.095, thickness: 0.02, tessellation: 10 }, scene),
+        MeshBuilder.CreateTorus(`vesper_cuff_${side}`, { diameter: 0.095, thickness: 0.02, tessellation: 12 }, scene),
         pivot,
         this.visorMat
       );
       cuff.position.y = -0.49;
     }
 
-    // Articulated Legs & Boots
+    // Articulated Legs, Knee Guards & Boots
     this.legLPivot = new TransformNode('vesper_leg_l', scene);
     this.legLPivot.parent = this.bodyPivot;
     this.legLPivot.position.set(-0.12, -0.34, 0);
@@ -202,7 +242,7 @@ export class VesperCharacter3D {
       const leg = addPart(
         MeshBuilder.CreateCylinder(
           `vesper_leg_mesh_${side}`,
-          { diameterTop: 0.14, diameterBottom: 0.105, height: 0.46, tessellation: 10 },
+          { diameterTop: 0.145, diameterBottom: 0.108, height: 0.46, tessellation: 12 },
           scene
         ),
         pivot,
@@ -210,26 +250,33 @@ export class VesperCharacter3D {
       );
       leg.position.y = -0.22;
 
+      const knee = addPart(
+        MeshBuilder.CreateBox(`vesper_knee_${side}`, { width: 0.12, height: 0.11, depth: 0.08 }, scene),
+        pivot,
+        mats.characterTrim
+      );
+      knee.position.set(0, -0.24, 0.075);
+
       const boot = addPart(
-        MeshBuilder.CreateBox(`vesper_boot_${side}`, { width: 0.13, height: 0.12, depth: 0.24 }, scene),
+        MeshBuilder.CreateBox(`vesper_boot_${side}`, { width: 0.135, height: 0.125, depth: 0.25 }, scene),
         pivot,
         mats.characterArmor
       );
-      boot.position.set(0, -0.5, 0.05);
+      boot.position.set(0, -0.5, 0.055);
     }
 
-    // Flowing glowing cyan scarf segments trailing behind Vesper
+    // Flowing tapered glowing cyan scarf segments trailing behind Vesper
     for (let i = 0; i < 4; i++) {
       const seg = addPart(
         MeshBuilder.CreateBox(
           `vesper_scarf_${i}`,
-          { width: 0.14 - i * 0.018, height: 0.032, depth: 0.22 },
+          { width: 0.16 - i * 0.025, height: 0.028 - i * 0.003, depth: 0.24 },
           scene
         ),
         this.bodyPivot,
         i === 3 ? this.visorMat : mats.characterCloak
       );
-      seg.position.set(0, 0.36 - i * 0.06, -0.22 - i * 0.19);
+      seg.position.set(0, 0.37 - i * 0.06, -0.22 - i * 0.2);
       this.scarfNodes.push(seg);
     }
 

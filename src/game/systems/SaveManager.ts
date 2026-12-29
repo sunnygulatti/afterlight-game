@@ -3,7 +3,7 @@ import {
   SAVE_VERSION,
   SETTINGS_STORAGE_KEY,
 } from '../constants';
-import type { GraphicsQuality, SaveData, SectorId, SettingsData } from '../types';
+import type { EndingId, GraphicsQuality, SaveData, SectorId, SettingsData } from '../types';
 
 function detectDefaultQuality(): GraphicsQuality {
   try {
@@ -35,6 +35,10 @@ export function createDefaultSave(): SaveData {
     currentSector: 1,
     checkpointId: null,
     collectedFragments: [],
+    discoveredEchoes: [],
+    decisions: {},
+    unlockedEndings: [],
+    lastEnding: null,
     completedSectors: [],
     bestTotalTimeMs: null,
     sectorBestTimesMs: {},
@@ -53,8 +57,12 @@ function isValidSectorId(value: unknown): value is SectorId {
   return value === 1 || value === 2 || value === 3;
 }
 
+function isValidEndingId(value: unknown): value is EndingId {
+  return value === 'awakening' || value === 'silence' || value === 'afterlight';
+}
+
 function isValidQuality(value: unknown): value is GraphicsQuality {
-  return value === 'low' || value === 'medium' || value === 'high';
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'ultra';
 }
 
 class SaveManagerImpl {
@@ -183,6 +191,31 @@ class SaveManagerImpl {
           )
         : [];
 
+      const discoveredEchoes = Array.isArray(parsed.discoveredEchoes)
+        ? Array.from(
+            new Set(
+              parsed.discoveredEchoes.filter(
+                (id): id is string => typeof id === 'string' && id.length > 0 && id.length < 32
+              )
+            )
+          )
+        : [];
+
+      const decisions: Record<string, string> = {};
+      if (parsed.decisions && typeof parsed.decisions === 'object') {
+        for (const [k, v] of Object.entries(parsed.decisions)) {
+          if (typeof k === 'string' && typeof v === 'string' && k.length < 48 && v.length < 48) {
+            decisions[k] = v;
+          }
+        }
+      }
+
+      const unlockedEndings = Array.isArray(parsed.unlockedEndings)
+        ? (Array.from(new Set(parsed.unlockedEndings.filter(isValidEndingId))) as EndingId[])
+        : [];
+
+      const lastEnding = isValidEndingId(parsed.lastEnding) ? parsed.lastEnding : null;
+
       const currentSector: SectorId = isValidSectorId(parsed.currentSector)
         ? parsed.currentSector
         : 1;
@@ -203,6 +236,10 @@ class SaveManagerImpl {
         currentSector: unlockedSectors.includes(currentSector) ? currentSector : 1,
         checkpointId: typeof parsed.checkpointId === 'string' ? parsed.checkpointId : null,
         collectedFragments,
+        discoveredEchoes,
+        decisions,
+        unlockedEndings,
+        lastEnding,
         completedSectors,
         bestTotalTimeMs:
           typeof parsed.bestTotalTimeMs === 'number' &&
@@ -231,6 +268,9 @@ class SaveManagerImpl {
       ...this.saveData,
       unlockedSectors: [...this.saveData.unlockedSectors],
       collectedFragments: [...this.saveData.collectedFragments],
+      discoveredEchoes: [...this.saveData.discoveredEchoes],
+      decisions: { ...this.saveData.decisions },
+      unlockedEndings: [...this.saveData.unlockedEndings],
       completedSectors: [...this.saveData.completedSectors],
       sectorBestTimesMs: { ...this.saveData.sectorBestTimesMs },
     };
@@ -244,6 +284,7 @@ class SaveManagerImpl {
   hasContinuableProgress(): boolean {
     return (
       this.saveData.collectedFragments.length > 0 ||
+      this.saveData.discoveredEchoes.length > 0 ||
       this.saveData.currentSector > 1 ||
       this.saveData.checkpointId !== null ||
       this.saveData.completedSectors.length > 0 ||
@@ -254,9 +295,11 @@ class SaveManagerImpl {
   startNewGame(): SaveData {
     const previousBest = this.saveData.bestTotalTimeMs;
     const previousSectorBests = { ...this.saveData.sectorBestTimesMs };
+    const previousEndings = [...this.saveData.unlockedEndings];
     this.saveData = createDefaultSave();
     this.saveData.bestTotalTimeMs = previousBest;
     this.saveData.sectorBestTimesMs = previousSectorBests;
+    this.saveData.unlockedEndings = previousEndings;
     this.persistSave();
     return this.getSave();
   }
@@ -283,6 +326,18 @@ class SaveManagerImpl {
     return true;
   }
 
+  discoverEcho(echoId: string): boolean {
+    if (this.saveData.discoveredEchoes.includes(echoId)) return false;
+    this.saveData.discoveredEchoes.push(echoId);
+    this.persistSave();
+    return true;
+  }
+
+  recordDecision(key: string, value: string): void {
+    this.saveData.decisions[key] = value;
+    this.persistSave();
+  }
+
   setActiveRunTime(ms: number): void {
     if (!Number.isFinite(ms) || ms < 0) return;
     this.saveData.activeRunTimeMs = Math.floor(ms);
@@ -307,8 +362,16 @@ class SaveManagerImpl {
     this.persistSave();
   }
 
-  completeGame(totalElapsedMs: number): { isNewBest: boolean; bestTimeMs: number } {
+  completeGame(
+    totalElapsedMs: number,
+    endingId: EndingId = 'awakening'
+  ): { isNewBest: boolean; bestTimeMs: number } {
     this.saveData.hasCompletedGame = true;
+    this.saveData.lastEnding = endingId;
+    this.saveData.decisions['final_choice'] = endingId;
+    if (!this.saveData.unlockedEndings.includes(endingId)) {
+      this.saveData.unlockedEndings.push(endingId);
+    }
     const prev = this.saveData.bestTotalTimeMs;
     const isNewBest = prev === null || totalElapsedMs < prev;
     if (isNewBest) {

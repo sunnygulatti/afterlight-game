@@ -106,12 +106,14 @@ const VOLUMETRIC_FOG_FRAG = /* glsl */ `
       if (i >= steps) break;
       vec3 p = uCameraPos + rayDir * t;
 
+      // Soft near-camera fade prevents bright fog halos around Vesper & thin poles
+      float nearFade = smoothstep(2.5, 9.5, t);
       // Height-based atmospheric stratification
       float heightFactor = exp(-max(p.y - uBaseHeight, 0.0) * uHeightFalloff);
       // Drifting 3D volumetric noise
       vec3 drift = vec3(uTime * 0.22, -uTime * 0.04, uTime * 0.14);
       float n = fbm3(p * 0.075 + drift);
-      float localDensity = uFogDensity * heightFactor * (0.48 + 0.92 * n);
+      float localDensity = uFogDensity * nearFade * heightFactor * (0.48 + 0.92 * n);
 
       if (localDensity > 0.0002) {
         vec3 stepLight = chronoTint * (0.42 + 0.58 * hgPhase);
@@ -170,7 +172,7 @@ export class VolumetricFogPipeline {
   private chronoAmount = 0;
   private invViewProj = Matrix.Identity();
 
-  constructor(scene: Scene, camera: Camera, samples: number) {
+  constructor(scene: Scene, camera: Camera, samples: number, fogScale = 0.72) {
     this.samples = samples;
     Effect.ShadersStore[`${VOLUMETRIC_FOG_SHADER_NAME}FragmentShader`] = VOLUMETRIC_FOG_FRAG;
 
@@ -198,7 +200,7 @@ export class VolumetricFogPipeline {
         'uSunDir',
       ],
       ['depthSampler'],
-      0.72, // Slight downscale keeps ray-marching silky smooth on desktop & mobile!
+      fogScale,
       camera
     );
 

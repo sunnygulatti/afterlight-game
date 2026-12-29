@@ -49,30 +49,12 @@ body,
   height: 100% !important;
 }
 
-/* Subtle cinematic overlays */
+/* Subtle Chrono Shift edge tint (grain & vignette handled by Babylon HDR pipeline) */
 #atmosphere-overlay {
   position: fixed;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-}
-
-.film-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.04;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.8) 0.55px, transparent 0.55px);
-  background-size: 4px 4px;
-}
-
-.vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    ellipse at center,
-    transparent 52%,
-    rgba(2, 6, 14, 0.58) 100%
-  );
 }
 
 .chrono-tint {
