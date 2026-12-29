@@ -1,0 +1,21 @@
+{
+  "name": "afterlight-the-last-signal",
+  "private": true,
+  "version": "1.0.0",
+  "description": "AFTERLIGHT: THE LAST SIGNAL — A cinematic time-manipulation puzzle-platform adventure.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "^3.88.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}
