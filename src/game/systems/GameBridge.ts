@@ -1,4 +1,5 @@
 import type {
+  GraphicsQuality,
   HudSnapshot,
   ResultsSnapshot,
   ScreenId,
@@ -25,7 +26,7 @@ class GameBridgeImpl {
     interactPressed: false,
   };
 
-  // Actions wired by GameController
+  // Actions wired by Game3DController
   public startNewGame: () => void = () => {};
   public continueGame: () => void = () => {};
   public selectSector: (sectorId: SectorId) => void = () => {};
@@ -36,6 +37,8 @@ class GameBridgeImpl {
   public returnToMenu: () => void = () => {};
   public triggerChrono: () => void = () => {};
   public triggerInteract: () => void = () => {};
+  public onGraphicsQualityChange: (quality: GraphicsQuality) => void = () => {};
+  public onTouchCameraDelta: (dx: number, dy: number) => void = () => {};
 
   bind(callbacks: GameBridgeCallbacks): void {
     this.callbacks = callbacks;

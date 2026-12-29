@@ -3,7 +3,20 @@ import {
   SAVE_VERSION,
   SETTINGS_STORAGE_KEY,
 } from '../constants';
-import type { SaveData, SectorId, SettingsData } from '../types';
+import type { GraphicsQuality, SaveData, SectorId, SettingsData } from '../types';
+
+function detectDefaultQuality(): GraphicsQuality {
+  try {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobile) return 'medium';
+    const cores = navigator.hardwareConcurrency || 4;
+    if (cores <= 2) return 'low';
+    if (cores <= 4) return 'medium';
+    return 'high';
+  } catch {
+    return 'medium';
+  }
+}
 
 export const DEFAULT_SETTINGS: SettingsData = {
   masterVolume: 0.8,
@@ -12,6 +25,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   screenShake: true,
   reducedMotion: false,
   controlSensitivity: 1.0,
+  graphicsQuality: detectDefaultQuality(),
 };
 
 export function createDefaultSave(): SaveData {
@@ -37,6 +51,10 @@ function clamp(num: number, min: number, max: number): number {
 
 function isValidSectorId(value: unknown): value is SectorId {
   return value === 1 || value === 2 || value === 3;
+}
+
+function isValidQuality(value: unknown): value is GraphicsQuality {
+  return value === 'low' || value === 'medium' || value === 'high';
 }
 
 class SaveManagerImpl {
@@ -106,6 +124,9 @@ class SaveManagerImpl {
           0.6,
           1.5
         ),
+        graphicsQuality: isValidQuality(parsed.graphicsQuality)
+          ? parsed.graphicsQuality
+          : DEFAULT_SETTINGS.graphicsQuality,
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -128,6 +149,9 @@ class SaveManagerImpl {
         0.6,
         1.5
       ),
+      graphicsQuality: isValidQuality(patch.graphicsQuality)
+        ? patch.graphicsQuality
+        : this.settings.graphicsQuality,
     };
     this.safeSetItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
     return this.getSettings();

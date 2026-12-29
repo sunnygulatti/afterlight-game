@@ -1,53 +1,40 @@
-# AFTERLIGHT — The Last Signal
+# AFTERLIGHT — The Last Signal (3D Edition)
 
-A cinematic, atmospheric, time-manipulation puzzle-platform adventure built with **TypeScript**, **Phaser 3**, **Vite**, and procedural **Web Audio API**.
+A cinematic, real-time **3D** time-manipulation puzzle-platform adventure built with **Babylon.js (WebGL2)**, **TypeScript**, **Vite**, and procedural **Web Audio API**.
 
-At **02:17 AM**, the entire city stops moving. Rain hangs motionless in the air. The protagonist wakes beneath a flickering streetlamp and traces a fragmented signal beneath the city across three handcrafted sectors—**The Quiet District**, **The Flooded Archive**, and **The Last Signal**—to recover nine Signal Fragments and restart the clock.
+At **02:17 AM**, the entire city stops moving. Rain hangs motionless in 3D space. Play as **Vesper**, an articulated 3D signal diver exploring three fully realized 3D environments—**The Quiet District**, **The Flooded Archive**, and **The Last Signal**—to recover nine Signal Fragments and restart the clock.
 
-## Features
+## Key 3D Features
 
-- **Atmospheric Sci-Fi World**: Deep navy & slate palette, volumetric lighting cones, drifting dust motes, animated rain that freezes mid-air during Chrono Shift, multi-layer parallax backgrounds, film grain, and vignette overlays.
-- **Chrono Shift Signature Mechanic**: Toggle time suspension (`Shift` / `Q` / `K` / Touch `TIME`) to solidify ghostly cyan phase bridges, freeze patrolling drones, halt laser & shock gates, de-phase amber barriers, and stabilize moving platforms.
-- **Three Handcrafted Sectors & Nine Fragments**:
-  - **Sector 01 — The Quiet District**: Abandoned rainy skyline, overpass balconies, phase bridge intro, patrol drone plaza, and transit laser gate.
-  - **Sector 02 — The Flooded Archive**: Subterranean flooded stacks, animated reflective water plane, electrical shock pylons, phase barriers, and vertical piston lifts.
-  - **Sector 03 — The Last Signal**: Geothermal core facility combining every mechanic into a dramatic summit ascent and cinematic signal restoration sequence (`02:17 AM → 02:18 AM`).
-- **Original Procedural Art & Audio**: High-resolution offscreen-canvas protagonist sprite animations (`idle`, `run`, `jump`, `fall`, `land`, `shift`), glowing fragments, beacons, drones, and synthesized Web Audio ambient pads, filtered rain bed, and foley SFX. Zero broken external assets.
-- **Full Persistence & Accessibility**: LocalStorage saves for unlocked sectors, collected fragments, checkpoints, best times, and settings (Master/Music/SFX volume, Control Sensitivity, Screen Shake, Reduced Motion).
-- **Desktop & Mobile Ready**: Full keyboard controls (`WASD`/Arrows, `Space`, `Shift`/`Q`/`K`, `E`, `Esc`/`P`) plus responsive touch controls on mobile viewports.
+- **Genuine Babylon.js WebGL2 3D Engine** with third-person perspective orbit camera (spring follow, mouse-drag/pointer-lock look, scroll zoom, raycast collision avoidance).
+- **Detailed Modular 3D Architecture**: Multi-storey buildings with cornices and recessed glowing windows, sidewalks, road barriers, streetlamps with physical housings & volumetric light cones, monumental archive columns, server racks, and towering rotating Core Reactor rings.
+- **Procedural Metallic-Roughness PBR Material Library** (`PBRMaterialLibrary.ts`): Real Albedo, tangent-space Normal, packed Metallic-Roughness, Ambient Occlusion, and HDR Emissive textures for 12 surface types.
+- **Dynamic Planar Reflections** (`MirrorTexture`): Real-time reflections with animated normal distortion across Sector 01's rain-soaked asphalt, Sector 02's flooded archive water plane, and Sector 03's polished reactor deck.
+- **Custom GLSL Depth-Aware Ray-Marched Volumetric Fog** (`VolumetricFogPipeline.ts`): World-ray reconstruction from scene depth, 3D drifting fBm noise, height-based falloff, forward Henyey-Greenstein god-ray glow, and scattering from live 3D lights.
+- **HDR Emissive Bloom, ACES Tone Mapping & Color Grading**: Floating-point `DefaultRenderingPipeline` with ACES filmic tone mapping, `ColorCurves` grading (navy shadows / teal midtones / amber highlights), FXAA, sharpening, film grain, and vignette.
+- **Real 3D World-Space Rain** (`Rain3DSystem.ts`): Hardware thin-instanced 3D raindrop volume + expanding ground puddle ripple rings that freeze mid-air during Chrono Shift.
+- **Graphics Quality Tiers** (`High` / `Medium` / `Low`) selectable live inside **Settings**.
+- **Synthesized Web Audio** (`AudioManager.ts`): Ambient sector pads, filtered rain bed, Chrono Shift low-pass sweep, and foley SFX.
 
 ## Quick Start
 
-### 1. Install Dependencies
 ```bash
 npm install
+npm run dev      # Start local dev server
+npm run build    # Type-check & build production dist/
+npm run preview  # Preview production build locally
 ```
 
-### 2. Run Locally (Development)
-```bash
-npm run dev
-```
-
-### 3. Build for Production
-```bash
-npm run build
-```
-
-### 4. Preview Production Build
-```bash
-npm run preview
-```
-
-## Deploy to GitHub Pages
-
-1. Push this repository to a public GitHub repository (e.g., `afterlight-game`).
-2. Vite is already configured with `base: './'` in `vite.config.ts`, so static assets resolve properly under GitHub Pages subpaths.
-3. Run `npm run build` to produce `dist/`, or add the GitHub Actions workflow described in [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md).
-4. In GitHub **Settings → Pages**, select **GitHub Actions** (or serve from the `gh-pages` branch).
-5. Open your public GitHub Pages URL and test New Game, audio unlock, Chrono Shift, and LocalStorage persistence.
+## Controls
+- **Move (3D, camera-relative)**: `W / A / S / D` or Arrow keys
+- **Camera Orbit**: Drag Mouse (or double-click for pointer lock) + Scroll Wheel
+- **Jump**: `Space`
+- **Chrono Shift**: `Shift` / `Q` / `K` (or mobile `TIME` button)
+- **Interact**: `E`
+- **Pause**: `Esc` / `P`
 
 ## Documentation
-
+- [RENDERING_FEATURES.md](./RENDERING_FEATURES.md)
 - [GAME_DESIGN_DOCUMENT.md](./GAME_DESIGN_DOCUMENT.md)
 - [TECHNICAL_ARCHITECTURE.md](./TECHNICAL_ARCHITECTURE.md)
 - [GAMEPLAY_MECHANICS.md](./GAMEPLAY_MECHANICS.md)

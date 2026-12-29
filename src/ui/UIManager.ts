@@ -213,6 +213,14 @@ export class UIManager {
               <input type="range" id="set-sens" min="0.6" max="1.5" step="0.05" />
             </label>
             <label class="setting-row">
+              <span>Graphics Quality</span>
+              <select id="set-quality" style="background:#0c182c;color:#eef5ff;border:1px solid rgba(77,224,232,0.4);border-radius:4px;padding:6px 10px;font-family:var(--font-mono);font-size:12px;">
+                <option value="high">High (Full PBR / 1024px Reflections)</option>
+                <option value="medium">Medium (Balanced)</option>
+                <option value="low">Low (Performance)</option>
+              </select>
+            </label>
+            <label class="setting-row">
               <span>Screen Shake</span>
               <input type="checkbox" id="set-shake" />
             </label>
@@ -232,20 +240,21 @@ export class UIManager {
         <div class="modal-card">
           <div>
             <h2 class="modal-title">How to Play</h2>
-            <div class="modal-subtitle">Field Protocol — Chrono Suit MK-IV</div>
+            <div class="modal-subtitle">Field Protocol — Chrono Suit MK-IV (3D)</div>
           </div>
           <div class="controls-grid">
-            <div class="control-item"><span>Move</span><span class="kbd">A / D or ◀ / ▶</span></div>
-            <div class="control-item"><span>Jump</span><span class="kbd">Space / W / ▲</span></div>
+            <div class="control-item"><span>Move (3D)</span><span class="kbd">W A S D / Arrows</span></div>
+            <div class="control-item"><span>Camera Orbit</span><span class="kbd">Drag Mouse / Wheel</span></div>
+            <div class="control-item"><span>Jump</span><span class="kbd">Space</span></div>
             <div class="control-item"><span>Chrono Shift</span><span class="kbd">Shift / Q / K</span></div>
             <div class="control-item"><span>Interact</span><span class="kbd">E</span></div>
             <div class="control-item"><span>Pause</span><span class="kbd">Esc / P</span></div>
           </div>
           <p class="menu-tagline" style="max-width:100%;">
             Toggle <strong style="color:#4de0e8;">Chrono Shift</strong> to solidify ghostly
-            cyan phase bridges, freeze patrol drones, halt laser & shock gates, and de-phase
-            amber barriers. Collect all <strong>3 Signal Fragments</strong> in each sector to
-            unlock the relay beacon.
+            cyan phase bridges, freeze patrol drones, halt laser & shock gates, de-phase
+            amber barriers, and suspend the 3D rain mid-air. Recover all <strong>3 Signal Fragments</strong>
+            in each sector to unlock the exit relay beacon.
           </p>
           <div class="modal-footer">
             <button class="btn btn-primary" id="btn-howto-close">Understood</button>
@@ -258,15 +267,15 @@ export class UIManager {
         <div class="modal-card">
           <div>
             <h2 class="modal-title">Credits</h2>
-            <div class="modal-subtitle">AFTERLIGHT: THE LAST SIGNAL</div>
+            <div class="modal-subtitle">AFTERLIGHT: THE LAST SIGNAL — 3D EDITION</div>
           </div>
           <p class="menu-tagline" style="max-width:100%;">
-            Original concept, visual direction, procedural artwork, level architecture,
-            Chrono Shift gameplay engineering, and synthesized Web Audio soundscape crafted
-            for the game-building challenge.
+            Real-time 3D overhaul featuring PBR metallic-roughness materials, dynamic planar
+            MirrorTexture reflections, custom GLSL depth-aware ray-marched volumetric fog,
+            HDR emissive bloom, ACES filmic color grading, real 3D rain, and synthesized Web Audio.
           </p>
           <div class="controls-grid">
-            <div class="control-item"><span>Engine</span><span class="kbd">Phaser 3</span></div>
+            <div class="control-item"><span>3D Engine</span><span class="kbd">Babylon.js WebGL2</span></div>
             <div class="control-item"><span>Audio</span><span class="kbd">Web Audio API</span></div>
             <div class="control-item"><span>Language</span><span class="kbd">TypeScript</span></div>
             <div class="control-item"><span>Build</span><span class="kbd">Vite</span></div>
@@ -451,6 +460,7 @@ export class UIManager {
     (document.getElementById('set-music') as HTMLInputElement).value = String(s.musicVolume);
     (document.getElementById('set-sfx') as HTMLInputElement).value = String(s.sfxVolume);
     (document.getElementById('set-sens') as HTMLInputElement).value = String(s.controlSensitivity);
+    (document.getElementById('set-quality') as HTMLSelectElement).value = s.graphicsQuality;
     (document.getElementById('set-shake') as HTMLInputElement).checked = s.screenShake;
     (document.getElementById('set-reduced') as HTMLInputElement).checked = s.reducedMotion;
   }
@@ -467,6 +477,12 @@ export class UIManager {
     bindRange('set-music', 'musicVolume');
     bindRange('set-sfx', 'sfxVolume');
     bindRange('set-sens', 'controlSensitivity');
+
+    document.getElementById('set-quality')?.addEventListener('change', (e) => {
+      const q = (e.target as HTMLSelectElement).value as 'low' | 'medium' | 'high';
+      SaveManager.updateSettings({ graphicsQuality: q });
+      GameBridge.onGraphicsQualityChange(q);
+    });
 
     document.getElementById('set-shake')?.addEventListener('change', (e) => {
       SaveManager.updateSettings({ screenShake: (e.target as HTMLInputElement).checked });

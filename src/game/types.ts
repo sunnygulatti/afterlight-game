@@ -10,6 +10,8 @@ export type ScreenId =
 
 export type SectorId = 1 | 2 | 3;
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
 export interface SettingsData {
   masterVolume: number; // 0..1
   musicVolume: number; // 0..1
@@ -17,6 +19,7 @@ export interface SettingsData {
   screenShake: boolean;
   reducedMotion: boolean;
   controlSensitivity: number; // 0.6..1.5
+  graphicsQuality: GraphicsQuality;
 }
 
 export interface SaveData {

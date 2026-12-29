@@ -1,33 +1,33 @@
-# Testing Report — AFTERLIGHT: The Last Signal
+# Testing Report — AFTERLIGHT: The Last Signal (3D Edition)
 
 ## Build & Type-Check Verification
+- **Engine**: Babylon.js Core (`@babylonjs/core`) WebGL2
 - **Command**: `npm run build` (`tsc --noEmit && vite build`)
-- **Result**: **PASS** (exit code 0, zero TypeScript strict errors, zero build errors)
-- **Production Output**:
-  - `dist/index.html` — 1.48 kB (gzip: 0.77 kB)
-  - `dist/assets/index-*.css` — 13.05 kB (gzip: 3.56 kB)
-  - `dist/assets/index-*.js` — 88.93 kB (gzip: 25.28 kB)
-  - `dist/assets/phaser-*.js` — 1,481.77 kB (gzip: 339.84 kB)
+- **Result**: **PASS** (exit code 0, zero TypeScript strict errors, 3,183 modules transformed)
 
-## Live Browser QA Verification
-Tested against the production build served via `npx vite preview --port 4173 --host 127.0.0.1` in a headless Chromium browser viewport (`1280×712`):
+## Live Browser Visual & Functional QA Verification
+Tested in headless Chromium (`1280×712`) against `http://127.0.0.1:4173`:
 
-| # | Check | Status | Details |
+| # | Check / Feature | Status | Live Evidence Observed |
 | --- | --- | --- | --- |
-| 1 | Initial load & live animated Menu scene | **PASS** | HTTP 200; animated night skyline, suspended rain, streetlight cone, protagonist sprite, and floating fragment rendered cleanly. |
-| 2 | Browser console errors | **PASS** | Zero console errors across all tested steps. |
-| 3 | Settings modal | **PASS** | Opened cleanly with 4 sliders (Master, Music, SFX, Sensitivity) and 2 toggles (Screen Shake, Reduced Motion); closed via **Done**. |
-| 4 | How to Play modal | **PASS** | Opened cleanly with full keyboard control reference and Chrono Shift description; closed via **Understood**. |
-| 5 | New Game & Sector Arrival card | **PASS** | Entered Sector 01 with `SECTOR 01 — THE QUIET DISTRICT / 02:17 AM — Surface Perimeter` transition card. |
-| 6 | Gameplay HUD | **PASS** | Displayed Sector 01 title, `0/9` fragments, `02:17 AM` clock, live timer, `II PAUSE`, and Chrono Shift meter. |
-| 7 | Movement, Jump & Chrono Shift | **PASS** | `ArrowRight` moved protagonist, `Space` jumped, `Shift` toggled Chrono Shift to `ACTIVE`, drained energy bar (`76%`), activated cyan vignette and player ring, and solidified phase bridges. |
-| 8 | Pause & Resume | **PASS** | `Escape` paused timer and opened Pause modal; **Resume** dismissed modal and resumed timer. |
+| 1 | WebGL2 / Shader / Console Errors | **PASS** | Zero console, WebGL, or GLSL shader compilation errors across Main Menu, Settings, Gameplay, and Pause. |
+| 2 | Real 3D Geometry | **PASS** | Multi-storey flanking buildings with recessed glowing amber/orange window grids, dark paneled wall textures, crosswalk, barriers, street lamps, and articulated 3D Vesper character (head, torso, arms, legs, glowing amber backpack core). |
+| 3 | PBR Material Response | **PASS** | Wet dark asphalt road with dashed markings responding to ambient/lamp lights and metallic/roughness variation. |
+| 4 | Dynamic Planar Reflections (`MirrorTexture`) | **PASS** | Live planar reflections clearly visible on wet asphalt showing Vesper's cyan/amber glow, distant beacons/fragments, and building windows. |
+| 5 | Volumetric Fog & Light Cones | **PASS** | Deep slate-blue depth-aware ray-marched atmospheric fog fading distant street geometry + translucent street-lamp volumetric cones. |
+| 6 | Real 3D Rain & Puddle Ripples | **PASS** | Vertical 3D rain streaks falling through world space with expanding cyan puddle ripple rings on the wet road. |
+| 7 | HDR Bloom & Color Grading | **PASS** | Soft HDR bloom halos around glowing beacons, fragments, and Vesper's backpack core with cool nocturnal blue-teal color grading. |
+| 8 | Graphics Quality Settings | **PASS** | `Settings` modal exposes `High (Full PBR / 1024px Reflections)`, `Medium (Balanced)`, and `Low (Performance)`. |
+| 9 | 3D Movement & Jump | **PASS** | `KeyW` ran Vesper forward past crosswalk lines with animated stride; `Space` jumped cleanly. |
+| 10 | 3D Chrono Shift | **PASS** | `Shift` switched HUD to `ACTIVE`, drained energy (`85% → 50% → recharged READY`), spawned cyan halo aura on Vesper, solidified cyan phase bridges, suspended rain streaks in cyan, and applied cyan edge vignette. |
+| 11 | Pause & Resume | **PASS** | HUD `II PAUSE` button opened Pause modal and froze timer; `Resume` resumed gameplay cleanly. |
 
 ## Post-QA Polish Applied
-- Increased `.chrono-widget` `min-width` to `248px` and added `gap: 14px` to `.chrono-label-row` to prevent `[SHIFT]` and `READY`/`ACTIVE` from sitting tightly together.
+- Softened street-lamp volumetric cone geometry (`tessellation: 28`, `alpha: 0.048`, `emissiveIntensity: 0.48`) to reduce hard triangle edge visibility.
+- Added fallback `e.key` matching alongside `e.code` for `Q`, `K`, `Shift`, `E`, `Escape`, and `P` in `Game3DController.ts`.
 
 ## Unverified / Manual Checks Recommended
-- Full end-to-end manual playthrough of all 9 Signal Fragments across Sectors 02 and 03 including the Final Relay cinematic sequence.
-- Real physical mobile device touch testing (touch buttons are implemented and responsive CSS media queries are active).
-- Public GitHub Pages deployment (not yet pushed/deployed per workspace rule requiring explicit authorization before committing/pushing to Git).
-- Network request capture API was unavailable on the headless browser QA surface, though zero asset errors appeared in the console or rendered scene.
+- Full manual playthrough collecting all 9 Signal Fragments across Sectors 02 and 03 and completing the Final Relay cinematic.
+- Physical mobile device touch verification.
+- Separate `Escape` key re-check after the `e.key` enhancement.
+- GitHub Pages public deployment (not pushed in this step; awaits explicit authorization).

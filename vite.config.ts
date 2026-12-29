@@ -6,11 +6,11 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: false,
-    chunkSizeWarningLimit: 1600,
+    chunkSizeWarningLimit: 5500,
     rollupOptions: {
       output: {
         manualChunks: {
-          phaser: ['phaser'],
+          babylonjs: ['@babylonjs/core'],
         },
       },
     },
